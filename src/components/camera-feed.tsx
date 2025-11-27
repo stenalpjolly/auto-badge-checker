@@ -4,11 +4,13 @@ import { useState, useRef, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Camera, CameraOff, Loader2, ScanLine } from "lucide-react"
+import { Camera, CameraOff, Loader2, ScanLine, Zap, Scan } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { createWorker } from "tesseract.js"
 import { extractAndMatchName, type ExtractAndMatchNameOutput } from "@/ai/flows/extract-and-match-name"
+import { Switch } from "./ui/switch"
+import { Label } from "./ui/label"
 
 type CameraFeedProps = {
   guestList: string[];
@@ -17,10 +19,11 @@ type CameraFeedProps = {
   addLog: (log: string) => void;
 };
 
-const TESSERACT_CONFIDENCE_THRESHOLD = 50; // Confidence for Tesseract text presence detection
+const TESSERACT_CONFIDENCE_THRESHOLD = 50;
 
 export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
+  const [isAutoDetectOn, setIsAutoDetectOn] = useState(true)
   const [detectedText, setDetectedText] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -94,7 +97,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   }, []);
 
   const scanAndMatch = useCallback(async () => {
-    if (!videoRef.current || !workerRef.current || isLoading) return;
+    if (!videoRef.current || !workerRef.current || isLoading || isProcessing) return;
     addLogRef.current("Capturing frame for text detection...");
     setIsLoading(true);
 
@@ -111,7 +114,6 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     const dataUri = canvas.toDataURL("image/jpeg");
 
     try {
-      // Step 1: Use Tesseract to check for text presence
       addLogRef.current("Performing on-device OCR with Tesseract to detect text presence...");
       const { data } = await workerRef.current.recognize(dataUri);
       
@@ -125,7 +127,6 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
       addLogRef.current(`Tesseract detected text presence (confidence: ${data.confidence}): "${data.text.substring(0, 50)}..."`);
       setDetectedText("Text detected, now verifying with AI...");
 
-      // Step 2: If text is present, use Gemini for accurate extraction and matching
       addLogRef.current("Text found. Calling Gemini for high-accuracy OCR and matching...");
       const result = await extractAndMatchName({
           badgeImageDataUri: dataUri,
@@ -134,7 +135,6 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
 
       addLogRef.current(`Gemini extracted: "${result.extractedName}". Matched: ${result.matchedGuest} (Confidence: ${result.confidence})`);
       
-      // Always call onMatchFound if a name was extracted
       if (result.extractedName) {
         setDetectedText(result.extractedName);
         onMatchFoundRef.current(result);
@@ -153,22 +153,22 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     } finally {
       setIsLoading(false);
     }
-  }, [guestList, toast, isLoading]);
+  }, [guestList, toast, isLoading, isProcessing]);
 
   const scanAndMatchRef = useRef(scanAndMatch);
   scanAndMatchRef.current = scanAndMatch;
   
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
-    if (isCameraOn && !isProcessing) {
+    if (isCameraOn && !isProcessing && isAutoDetectOn) {
       const intervalMs = 3000; // Scan every 3 seconds
-      addLogRef.current(`Starting detection loop (interval: ${intervalMs}ms).`);
+      addLogRef.current(`Starting auto-detection loop (interval: ${intervalMs}ms).`);
       interval = setInterval(() => {
         scanAndMatchRef.current();
       }, intervalMs);
     } else {
       if (interval) {
-        addLogRef.current("Stopping detection loop.");
+        addLogRef.current("Stopping auto-detection loop.");
         clearInterval(interval);
       }
     }
@@ -179,7 +179,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         clearInterval(interval);
       }
     }
-  }, [isCameraOn, isProcessing]);
+  }, [isCameraOn, isProcessing, isAutoDetectOn]);
 
   useEffect(() => {
     // Cleanup camera on component unmount
@@ -217,10 +217,33 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
             <AlertDescription className="font-mono">{detectedText}</AlertDescription>
           </Alert>
         )}
-        <Button onClick={isCameraOn ? stopCamera : startCamera} className="w-full" size="lg" disabled={isLoading && !isProcessing}>
-          {isCameraOn ? <CameraOff className="mr-2" /> : <Camera className="mr-2" />}
-          {isCameraOn ? 'Stop Camera' : 'Start Camera'}
-        </Button>
+        <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+            <Button onClick={isCameraOn ? stopCamera : startCamera} size="lg" disabled={isLoading && !isProcessing}>
+                {isCameraOn ? <CameraOff /> : <Camera />}
+                {isCameraOn ? 'Stop Camera' : 'Start Camera'}
+            </Button>
+            <div className="flex items-center justify-center space-x-2">
+                <Switch 
+                    id="auto-detect-switch" 
+                    checked={isAutoDetectOn} 
+                    onCheckedChange={setIsAutoDetectOn} 
+                    disabled={!isCameraOn}
+                />
+                <Label htmlFor="auto-detect-switch" className={cn(!isCameraOn && "text-muted-foreground")}>Auto-detect</Label>
+            </div>
+        </div>
+         {isCameraOn && (
+            <Button 
+                onClick={scanAndMatch} 
+                className="w-full" 
+                variant="outline"
+                disabled={isAutoDetectOn || isLoading || isProcessing}
+            >
+                <Scan className="mr-2"/>
+                Capture Manually
+            </Button>
+         )}
+
       </CardFooter>
     </Card>
   )
