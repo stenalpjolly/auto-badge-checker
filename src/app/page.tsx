@@ -7,7 +7,6 @@ import { GuestList } from "@/components/guest-list"
 import { ConfirmationDialog } from "@/components/confirmation-dialog"
 import { GUEST_LIST, type Guest } from "@/lib/guests"
 import { useToast } from "@/hooks/use-toast"
-import { suggestLikelyMatch } from "@/ai/flows/suggest-likely-match"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
 

@@ -3,10 +3,12 @@
 import { useState, useRef, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Camera, CameraOff, Loader2, ScanLine } from "lucide-react"
-import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
+import { createWorker } from "tesseract.js"
+import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
 
 type CameraFeedProps = {
   guestList: string[];
@@ -15,20 +17,50 @@ type CameraFeedProps = {
   addLog: (log: string) => void;
 };
 
-const CONFIDENCE_THRESHOLD = 0.7;
+const CONFIDENCE_THRESHOLD = 0.7; // Confidence for final match from AI
 
 export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
   const [detectedText, setDetectedText] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const workerRef = useRef<Tesseract.Worker | null>(null)
   const { toast } = useToast()
-  
+
   const onMatchFoundRef = useRef(onMatchFound);
   onMatchFoundRef.current = onMatchFound;
+  
+  const addLogRef = useRef(addLog);
+  addLogRef.current = addLog;
+
+  // Initialize Tesseract worker
+  useEffect(() => {
+    const initializeWorker = async () => {
+      addLogRef.current("Initializing Tesseract worker...");
+      try {
+        const worker = await createWorker('eng');
+        workerRef.current = worker;
+        addLogRef.current("Tesseract worker initialized.");
+      } catch (error) {
+        addLogRef.current(`Tesseract worker failed to initialize: ${error}`);
+        toast({
+          variant: "destructive",
+          title: "OCR Initialization Error",
+          description: "Could not initialize on-device OCR.",
+        });
+      }
+    };
+    initializeWorker();
+
+    return () => {
+      workerRef.current?.terminate();
+      addLogRef.current("Tesseract worker terminated.");
+    }
+  }, [toast]);
+
 
   const startCamera = useCallback(async () => {
-    addLog("Attempting to start camera...");
+    addLogRef.current("Attempting to start camera...");
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
@@ -36,11 +68,11 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
           videoRef.current.srcObject = stream
           await videoRef.current.play()
           setIsCameraOn(true)
-          addLog("Camera started successfully.");
+          addLogRef.current("Camera started successfully.");
         }
       } catch (error) {
         console.error("Error accessing camera:", error)
-        addLog(`Error accessing camera: ${error}`);
+        addLogRef.current(`Error accessing camera: ${error}`);
         toast({
           variant: "destructive",
           title: "Camera Error",
@@ -48,10 +80,10 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         })
       }
     }
-  }, [addLog, toast]);
+  }, [toast]);
 
   const stopCamera = useCallback(() => {
-    addLog("Stopping camera.");
+    addLogRef.current("Stopping camera.");
     if (videoRef.current && videoRef.current.srcObject) {
       const stream = videoRef.current.srcObject as MediaStream
       stream.getTracks().forEach(track => track.stop())
@@ -59,11 +91,11 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
       setIsCameraOn(false)
       setDetectedText(null)
     }
-  }, [addLog]);
+  }, []);
 
-  const scanWithServerOcr = useCallback(async () => {
-    if (!videoRef.current) return;
-    addLog("Capturing frame for server-side OCR...");
+  const scanAndMatch = useCallback(async () => {
+    if (!videoRef.current || !workerRef.current) return;
+    addLogRef.current("Capturing frame for text detection...");
     setIsLoading(true);
 
     const canvas = document.createElement("canvas");
@@ -71,67 +103,83 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     canvas.height = videoRef.current.videoHeight;
     const context = canvas.getContext("2d");
     if (!context) {
-        addLog("Failed to get canvas context for frame capture.");
+        addLogRef.current("Failed to get canvas context for frame capture.");
         setIsLoading(false);
         return;
     }
     context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
     const dataUri = canvas.toDataURL("image/jpeg");
 
-    addLog("Calling AI for server-side OCR and matching...");
     try {
-        const result = await extractAndMatchName({
-            badgeImageDataUri: dataUri,
-            expectedGuests: guestList,
-        });
+      // Step 1: Use Tesseract to check for text presence
+      addLogRef.current("Performing on-device OCR with Tesseract to detect text presence...");
+      const { data: { text } } = await workerRef.current.recognize(dataUri);
+      
+      if (!text || text.trim().length < 3) {
+        addLogRef.current("Tesseract found no significant text. Skipping Gemini call.");
+        setDetectedText(null);
+        setIsLoading(false);
+        return;
+      }
+      
+      addLogRef.current(`Tesseract detected text presence: "${text.substring(0, 50)}..."`);
+      setDetectedText("Text detected, now verifying with AI...");
 
-        addLog(`Server OCR extracted: "${result.extractedName}". Matched: ${result.matchedGuest} (Confidence: ${result.confidence})`);
-        setDetectedText(result.extractedName);
+      // Step 2: If text is present, use Gemini for accurate extraction and matching
+      addLogRef.current("Text found. Calling Gemini for high-accuracy OCR and matching...");
+      const result = await extractAndMatchName({
+          badgeImageDataUri: dataUri,
+          expectedGuests: guestList,
+      });
 
-        if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-            onMatchFoundRef.current(result.extractedName, result.matchedGuest);
-        }
+      addLogRef.current(`Gemini extracted: "${result.extractedName}". Matched: ${result.matchedGuest} (Confidence: ${result.confidence})`);
+      setDetectedText(result.extractedName);
+
+      if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
+          onMatchFoundRef.current(result.extractedName, result.matchedGuest);
+      }
     } catch(error) {
-        console.error("Error during server-side OCR and matching:", error);
-        addLog(`Error during server-side detection/matching: ${error}`);
+        console.error("Error during scan and match process:", error);
+        addLogRef.current(`Error during scan and match: ${error}`);
         toast({
             variant: "destructive",
             title: "Scan Error",
             description: "Failed to process the image. Please try again.",
         });
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
-  }, [guestList, addLog, toast]);
+  }, [guestList, toast]);
 
-
-  const detectAndMatchTextRef = useRef(scanWithServerOcr);
-  detectAndMatchTextRef.current = scanWithServerOcr;
+  const scanAndMatchRef = useRef(scanAndMatch);
+  scanAndMatchRef.current = scanAndMatch;
   
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
     if (isCameraOn && !isProcessing) {
-      const intervalMs = 3000;
-      addLog(`Starting detection loop (interval: ${intervalMs}ms).`);
+      const intervalMs = 3000; // Scan every 3 seconds
+      addLogRef.current(`Starting detection loop (interval: ${intervalMs}ms).`);
       interval = setInterval(() => {
-        detectAndMatchTextRef.current();
+        scanAndMatchRef.current();
       }, intervalMs);
     } else {
       if (interval) {
-        addLog("Stopping detection loop.");
+        addLogRef.current("Stopping detection loop.");
         clearInterval(interval);
       }
     }
 
     return () => {
       if (interval) {
-        addLog("Clearing detection interval on cleanup.");
+        addLogRef.current("Clearing detection interval on cleanup.");
         clearInterval(interval);
       }
     }
-  }, [isCameraOn, isProcessing, addLog]);
+  }, [isCameraOn, isProcessing]);
 
   useEffect(() => {
-    return () => stopCamera()
+    // Cleanup camera on component unmount
+    return () => stopCamera();
   }, [stopCamera]);
 
   return (
