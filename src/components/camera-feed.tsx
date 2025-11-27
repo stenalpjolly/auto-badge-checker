@@ -17,7 +17,7 @@ type CameraFeedProps = {
   addLog: (log: string) => void;
 };
 
-const TESSERACT_CONFIDENCE_THRESHOLD = 60; // Confidence for Tesseract text presence detection
+const TESSERACT_CONFIDENCE_THRESHOLD = 50; // Confidence for Tesseract text presence detection
 
 export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
