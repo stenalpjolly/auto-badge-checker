@@ -70,7 +70,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
         if (videoRef.current) {
           videoRef.current.srcObject = stream
-          await video.current.play()
+          await videoRef.current.play()
           setIsCameraOn(true)
           addLog("Camera started successfully.");
         }
