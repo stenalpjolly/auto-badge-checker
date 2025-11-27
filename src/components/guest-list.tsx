@@ -31,14 +31,14 @@ export function GuestList({ guests }: GuestListProps) {
         <CardTitle>Guest Registry</CardTitle>
         <CardDescription>Track attendee arrivals in real-time.</CardDescription>
       </CardHeader>
-      <CardContent className="flex-grow flex flex-col">
+      <CardContent className="flex-grow flex flex-col min-h-0">
         <Tabs defaultValue="pending" className="flex flex-col flex-grow">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="pending">Pending ({pendingGuests.length})</TabsTrigger>
             <TabsTrigger value="arrived">Arrived ({arrivedGuests.length})</TabsTrigger>
           </TabsList>
-            <TabsContent value="pending" className="flex-grow mt-4 relative">
-              <ScrollArea className="absolute inset-0">
+            <TabsContent value="pending" className="flex-grow mt-4 overflow-y-auto">
+              <ScrollArea className="h-full">
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
@@ -69,8 +69,8 @@ export function GuestList({ guests }: GuestListProps) {
                 </div>
               </ScrollArea>
             </TabsContent>
-            <TabsContent value="arrived" className="flex-grow mt-4 relative">
-               <ScrollArea className="absolute inset-0">
+            <TabsContent value="arrived" className="flex-grow mt-4 overflow-y-auto">
+               <ScrollArea className="h-full">
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>

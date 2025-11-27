@@ -29,12 +29,14 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   const { toast } = useToast()
   const [ocrMethod, setOcrMethod] = useState<"device" | "server">("device");
 
+  const memoizedOnMatchFound = useCallback(onMatchFound, [onMatchFound]);
+
   useEffect(() => {
     addLog("Using Tesseract.js for on-device OCR.");
     setOcrMethod("device");
   }, [addLog]);
 
-  const startCamera = async () => {
+  const startCamera = useCallback(async () => {
     addLog("Attempting to start camera...");
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
@@ -55,7 +57,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         })
       }
     }
-  }
+  }, [addLog, toast]);
 
   const stopCamera = useCallback(() => {
     addLog("Stopping camera.");
@@ -101,7 +103,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
             addLog(`AI suggested match: ${matchResult.likelyMatch} with confidence ${matchResult.confidence}`);
 
             if (matchResult.likelyMatch && (matchResult.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-                onMatchFound(allDetectedText.trim(), matchResult.likelyMatch);
+                memoizedOnMatchFound(allDetectedText.trim(), matchResult.likelyMatch);
             }
         } else {
             addLog("No text detected in frame by Tesseract.js.");
@@ -112,7 +114,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         addLog(`Error during on-device detection/matching: ${error}. Falling back to server OCR for next scan.`);
         setOcrMethod("server");
     }
-  }, [guestList, onMatchFound, addLog]);
+  }, [guestList, addLog, memoizedOnMatchFound]);
 
   const scanWithServerOcr = useCallback(async () => {
     if (!videoRef.current) return;
@@ -140,14 +142,14 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         setDetectedText(result.extractedName);
 
         if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-            onMatchFound(result.extractedName, result.matchedGuest);
+            memoizedOnMatchFound(result.extractedName, result.matchedGuest);
         }
     } catch(error) {
         console.error("Error during server-side OCR and matching:", error);
         addLog(`Error during server-side detection/matching: ${error}`);
     }
 
-  }, [guestList, onMatchFound, addLog]);
+  }, [guestList, addLog, memoizedOnMatchFound]);
 
 
   const detectAndMatchText = useCallback(async () => {
