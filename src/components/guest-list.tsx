@@ -37,8 +37,8 @@ export function GuestList({ guests }: GuestListProps) {
             <TabsTrigger value="pending">Pending ({pendingGuests.length})</TabsTrigger>
             <TabsTrigger value="arrived">Arrived ({arrivedGuests.length})</TabsTrigger>
           </TabsList>
-            <TabsContent value="pending" className="flex-grow mt-4">
-              <ScrollArea className="h-full">
+            <TabsContent value="pending" className="flex-grow mt-4 relative">
+              <ScrollArea className="absolute inset-0">
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
@@ -69,8 +69,8 @@ export function GuestList({ guests }: GuestListProps) {
                 </div>
               </ScrollArea>
             </TabsContent>
-            <TabsContent value="arrived" className="flex-grow mt-4">
-               <ScrollArea className="h-full">
+            <TabsContent value="arrived" className="flex-grow mt-4 relative">
+               <ScrollArea className="absolute inset-0">
                 <div className="rounded-md border">
                   <Table>
                     <TableHeader>
