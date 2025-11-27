@@ -25,11 +25,10 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   const [detectedText, setDetectedText] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const intervalRef = useRef<NodeJS.Timeout | null>(null)
   const { toast } = useToast()
   const [ocrMethod, setOcrMethod] = useState<"device" | "server">("device");
-
-  const memoizedOnMatchFound = useCallback(onMatchFound, [onMatchFound]);
+  const onMatchFoundRef = useRef(onMatchFound);
+  onMatchFoundRef.current = onMatchFound;
 
   useEffect(() => {
     addLog("Using Tesseract.js for on-device OCR.");
@@ -103,7 +102,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
             addLog(`AI suggested match: ${matchResult.likelyMatch} with confidence ${matchResult.confidence}`);
 
             if (matchResult.likelyMatch && (matchResult.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-                memoizedOnMatchFound(allDetectedText.trim(), matchResult.likelyMatch);
+                onMatchFoundRef.current(allDetectedText.trim(), matchResult.likelyMatch);
             }
         } else {
             addLog("No text detected in frame by Tesseract.js.");
@@ -114,7 +113,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         addLog(`Error during on-device detection/matching: ${error}. Falling back to server OCR for next scan.`);
         setOcrMethod("server");
     }
-  }, [guestList, addLog, memoizedOnMatchFound]);
+  }, [guestList, addLog]);
 
   const scanWithServerOcr = useCallback(async () => {
     if (!videoRef.current) return;
@@ -142,18 +141,18 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         setDetectedText(result.extractedName);
 
         if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-            memoizedOnMatchFound(result.extractedName, result.matchedGuest);
+            onMatchFoundRef.current(result.extractedName, result.matchedGuest);
         }
     } catch(error) {
         console.error("Error during server-side OCR and matching:", error);
         addLog(`Error during server-side detection/matching: ${error}`);
     }
 
-  }, [guestList, addLog, memoizedOnMatchFound]);
+  }, [guestList, addLog]);
 
 
   const detectAndMatchText = useCallback(async () => {
-    if (isProcessing || isLoading || !videoRef.current || !videoRef.current.srcObject || videoRef.current.readyState < 2) {
+    if (isLoading || !videoRef.current || !videoRef.current.srcObject || videoRef.current.readyState < 2) {
       return;
     }
 
@@ -167,27 +166,33 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     
     setIsLoading(false);
 
-  }, [isLoading, isProcessing, ocrMethod, scanWithDeviceOcr, scanWithServerOcr]);
+  }, [isLoading, ocrMethod, scanWithDeviceOcr, scanWithServerOcr]);
+
+  const detectAndMatchTextRef = useRef(detectAndMatchText);
+  detectAndMatchTextRef.current = detectAndMatchText;
   
   useEffect(() => {
+    let interval: NodeJS.Timeout | null = null;
     if (isCameraOn && !isProcessing) {
-        const interval = ocrMethod === 'device' ? 2000 : 3000;
-        addLog(`Starting detection loop with ${ocrMethod} OCR (interval: ${interval}ms).`);
-        intervalRef.current = setInterval(detectAndMatchText, interval);
+      const intervalMs = ocrMethod === 'device' ? 2000 : 3000;
+      addLog(`Starting detection loop with ${ocrMethod} OCR (interval: ${intervalMs}ms).`);
+      interval = setInterval(() => {
+        detectAndMatchTextRef.current();
+      }, intervalMs);
     } else {
-      if (intervalRef.current) {
+      if (interval) {
         addLog("Stopping detection loop.");
-        clearInterval(intervalRef.current);
+        clearInterval(interval);
       }
     }
 
     return () => {
-      if (intervalRef.current) {
+      if (interval) {
         addLog("Clearing detection interval on cleanup.");
-        clearInterval(intervalRef.current);
+        clearInterval(interval);
       }
     }
-  }, [isCameraOn, isProcessing, detectAndMatchText, addLog, ocrMethod]);
+  }, [isCameraOn, isProcessing, addLog, ocrMethod]);
 
   useEffect(() => {
     return () => stopCamera()
