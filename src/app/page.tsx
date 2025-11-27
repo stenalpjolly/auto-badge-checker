@@ -36,50 +36,54 @@ export default function Home() {
     setIsConfirming(true);
   };
 
-  const handleConfirm = () => {
-    if (!matchData) return;
+  const handleConfirmMatch = () => {
+    if (!matchData || !matchData.matchedGuest) return;
+    
+    addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
 
-    if (matchData.matchedGuest) {
-      addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
+    setGuests(prevGuests =>
+      prevGuests.map(guest =>
+        guest.name === matchData.matchedGuest
+          ? {
+              ...guest,
+              status: 'Arrived',
+              arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            }
+          : guest
+      )
+    );
 
-      setGuests(prevGuests =>
-        prevGuests.map(guest =>
-          guest.name === matchData.matchedGuest
-            ? {
-                ...guest,
-                status: 'Arrived',
-                arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              }
-            : guest
-        )
-      );
+    toast({
+        title: "Arrival Confirmed",
+        description: `${matchData.matchedGuest} has been checked in.`,
+        className: 'bg-success text-success-foreground border-success'
+    });
+    
+    handleCancel();
+  };
 
-      toast({
-          title: "Arrival Confirmed",
-          description: `${matchData.matchedGuest} has been checked in.`,
-          className: 'bg-success text-success-foreground border-success'
-      });
-    } else {
-        const newGuestName = matchData.extractedName;
-        addLog(`No match found. Adding new guest: "${newGuestName}".`);
+  const handleConfirmNewGuest = () => {
+    if (!matchData || !matchData.extractedName) return;
 
-        setGuests(prevGuests => {
-            const newId = Math.max(...prevGuests.map(g => g.id)) + 1;
-            const newGuest: Guest = {
-                id: newId,
-                name: newGuestName,
-                status: 'Arrived',
-                arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            };
-            return [...prevGuests, newGuest];
-        });
-        
-        toast({
-            title: "New Guest Added",
-            description: `"${newGuestName}" has been added to the list and checked in.`,
-            className: 'bg-success text-success-foreground border-success'
-        });
-    }
+    const newGuestName = matchData.extractedName;
+    addLog(`No match found. Adding new guest: "${newGuestName}".`);
+
+    setGuests(prevGuests => {
+        const newId = Math.max(...prevGuests.map(g => g.id)) + 1;
+        const newGuest: Guest = {
+            id: newId,
+            name: newGuestName,
+            status: 'Arrived',
+            arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        return [...prevGuests, newGuest];
+    });
+    
+    toast({
+        title: "New Guest Added",
+        description: `"${newGuestName}" has been added to the list and checked in.`,
+        className: 'bg-success text-success-foreground border-success'
+    });
 
     handleCancel();
   };
@@ -132,7 +136,8 @@ export default function Home() {
         open={isConfirming}
         extractedName={matchData?.extractedName ?? null}
         matchedGuest={matchData?.matchedGuest ?? null}
-        onConfirm={handleConfirm}
+        onConfirmMatch={handleConfirmMatch}
+        onConfirmNew={handleConfirmNewGuest}
         onCancel={handleCancel}
       />
     </div>
