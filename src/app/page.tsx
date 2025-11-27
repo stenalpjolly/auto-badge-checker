@@ -8,25 +8,35 @@ import { ConfirmationDialog } from "@/components/confirmation-dialog"
 import { GUEST_LIST, type Guest } from "@/lib/guests"
 import { useToast } from "@/hooks/use-toast"
 import { suggestLikelyMatch } from "@/ai/flows/suggest-likely-match"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ScrollArea } from "@/components/ui/scroll-area"
 
 export default function Home() {
   const [guests, setGuests] = useState<Guest[]>(GUEST_LIST);
   const [isConfirming, setIsConfirming] = useState(false);
   const [matchData, setMatchData] = useState<{ detectedText: string; matchedGuest: string } | null>(null);
+  const [logs, setLogs] = useState<string[]>([]);
   const { toast } = useToast();
+
+  const addLog = (log: string) => {
+    setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${log}`, ...prev].slice(0, 100));
+  };
 
   const handleMatchFound = (detectedText: string, matchedGuest: string) => {
     const guest = guests.find(g => g.name === matchedGuest);
     if (guest && guest.status === 'Arrived') {
+      addLog(`Match found for already arrived guest: ${matchedGuest}`);
       return; 
     }
     
+    addLog(`Match found: "${detectedText}" -> ${matchedGuest}. Opening confirmation.`);
     setMatchData({ detectedText, matchedGuest });
     setIsConfirming(true);
   };
 
   const handleConfirm = () => {
     if (!matchData) return;
+    addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
 
     setGuests(prevGuests =>
       prevGuests.map(guest =>
@@ -50,6 +60,7 @@ export default function Home() {
   };
 
   const handleCancel = () => {
+    addLog("Confirmation cancelled.");
     setIsConfirming(false);
     setMatchData(null);
   };
@@ -67,9 +78,30 @@ export default function Home() {
             guestList={guestNames}
             onMatchFound={handleMatchFound}
             isProcessing={isConfirming}
+            addLog={addLog}
           />
           <GuestList guests={guests} />
         </div>
+
+        <Card className="mt-8">
+            <CardHeader>
+                <CardTitle>Debug Log</CardTitle>
+            </CardHeader>
+            <CardContent>
+                <ScrollArea className="h-40 w-full rounded-md border p-4">
+                    {logs.length > 0 ? (
+                        logs.map((log, index) => (
+                            <div key={index} className="font-mono text-xs">
+                                {log}
+                            </div>
+                        ))
+                    ) : (
+                        <p className="text-sm text-muted-foreground">No log entries yet.</p>
+                    )}
+                </ScrollArea>
+            </CardContent>
+        </Card>
+
       </main>
       <ConfirmationDialog
         open={isConfirming}

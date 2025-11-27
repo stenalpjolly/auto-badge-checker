@@ -19,11 +19,12 @@ type CameraFeedProps = {
   guestList: string[];
   onMatchFound: (detectedText: string, matchedGuest: string) => void;
   isProcessing: boolean;
+  addLog: (log: string) => void;
 };
 
 const CONFIDENCE_THRESHOLD = 0.7; // We can be more confident now
 
-export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeedProps) {
+export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
   const [detectedText, setDetectedText] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -35,6 +36,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
   // Initialize the TextDetector
   useEffect(() => {
     if (!('TextDetector' in window)) {
+        addLog("On-device OCR (TextDetector) not supported in this browser.");
         toast({
             variant: "destructive",
             title: "Unsupported Browser",
@@ -43,8 +45,10 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
     } else {
         try {
             detectorRef.current = new window.TextDetector();
+            addLog("On-device OCR (TextDetector) initialized successfully.");
         } catch (error) {
             console.error("Error creating TextDetector:", error);
+            addLog(`Error initializing TextDetector: ${error}`);
             toast({
                 variant: "destructive",
                 title: "OCR Initialization Failed",
@@ -52,9 +56,10 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
             });
         }
     }
-  }, [toast]);
+  }, [toast, addLog]);
 
   const startCamera = async () => {
+    addLog("Attempting to start camera...");
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
@@ -62,9 +67,11 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
           videoRef.current.srcObject = stream
           await videoRef.current.play()
           setIsCameraOn(true)
+          addLog("Camera started successfully.");
         }
       } catch (error) {
         console.error("Error accessing camera:", error)
+        addLog(`Error accessing camera: ${error}`);
         toast({
           variant: "destructive",
           title: "Camera Error",
@@ -75,6 +82,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
   }
 
   const stopCamera = useCallback(() => {
+    addLog("Stopping camera.");
     if (videoRef.current && videoRef.current.srcObject) {
       const stream = videoRef.current.srcObject as MediaStream
       stream.getTracks().forEach(track => track.stop())
@@ -82,7 +90,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
       setIsCameraOn(false)
       setDetectedText(null)
     }
-  }, []);
+  }, [addLog]);
 
   const detectAndMatchText = useCallback(async () => {
     if (isProcessing || isLoading || !detectorRef.current || !videoRef.current || !videoRef.current.srcObject || videoRef.current.readyState < 2) {
@@ -90,47 +98,55 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeed
     }
 
     setIsLoading(true);
+    addLog("Scanning frame for text...");
     try {
         const features = await detectorRef.current.detect(videoRef.current);
         const allDetectedText = features.map((f: any) => f.rawValue).join(' ');
 
         if (allDetectedText.trim()) {
+            addLog(`On-device OCR detected text: "${allDetectedText.trim()}"`);
             setDetectedText(allDetectedText.trim());
             
-            // Now, call the AI to find the best match
+            addLog("Calling AI to suggest likely match...");
             const result = await suggestLikelyMatch({
                 extractedName: allDetectedText.trim(),
                 guestList: guestList,
             });
+            addLog(`AI suggested match: ${result.likelyMatch} with confidence ${result.confidence}`);
 
             if (result.likelyMatch && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
                 onMatchFound(allDetectedText.trim(), result.likelyMatch);
             }
         } else {
+            addLog("No text detected in frame.");
             setDetectedText(null);
         }
     } catch (error) {
         console.error("Error during text detection or matching:", error);
+        addLog(`Error during detection/matching: ${error}`);
     } finally {
         setIsLoading(false);
     }
-  }, [guestList, onMatchFound, isLoading, isProcessing]);
+  }, [guestList, onMatchFound, isLoading, isProcessing, addLog]);
   
   useEffect(() => {
     if (isCameraOn && !isProcessing) {
+      addLog("Starting detection loop.");
       intervalRef.current = setInterval(detectAndMatchText, 1000); // Scan every second
     } else {
       if (intervalRef.current) {
+        addLog("Stopping detection loop.");
         clearInterval(intervalRef.current);
       }
     }
 
     return () => {
       if (intervalRef.current) {
+        addLog("Clearing detection interval on cleanup.");
         clearInterval(intervalRef.current);
       }
     }
-  }, [isCameraOn, isProcessing, detectAndMatchText]);
+  }, [isCameraOn, isProcessing, detectAndMatchText, addLog]);
 
   useEffect(() => {
     return () => stopCamera()
