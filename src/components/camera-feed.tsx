@@ -70,7 +70,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
         if (videoRef.current) {
           videoRef.current.srcObject = stream
-          await videoRef.current.play()
+          await video.current.play()
           setIsCameraOn(true)
           addLog("Camera started successfully.");
         }
@@ -98,6 +98,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   }, [addLog]);
 
   const scanWithDeviceOcr = useCallback(async () => {
+    if (!videoRef.current) return;
     addLog("Scanning frame with on-device OCR...");
     try {
         const features = await detectorRef.current.detect(videoRef.current);
