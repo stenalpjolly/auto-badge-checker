@@ -60,11 +60,24 @@ export default function Home() {
           className: 'bg-success text-success-foreground border-success'
       });
     } else {
-        addLog(`Accepted extracted name "${matchData.extractedName}" with no matching guest.`);
-        // Here you could potentially add logic to add a new guest
+        const newGuestName = matchData.extractedName;
+        addLog(`No match found. Adding new guest: "${newGuestName}".`);
+
+        setGuests(prevGuests => {
+            const newId = Math.max(...prevGuests.map(g => g.id)) + 1;
+            const newGuest: Guest = {
+                id: newId,
+                name: newGuestName,
+                status: 'Arrived',
+                arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            };
+            return [...prevGuests, newGuest];
+        });
+        
         toast({
-            title: "Check-in Complete",
-            description: `"${matchData.extractedName}" was checked in, but was not on the original guest list.`,
+            title: "New Guest Added",
+            description: `"${newGuestName}" has been added to the list and checked in.`,
+            className: 'bg-success text-success-foreground border-success'
         });
     }
 
