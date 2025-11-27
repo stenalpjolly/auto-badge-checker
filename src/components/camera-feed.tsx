@@ -4,27 +4,55 @@ import { useState, useRef, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Camera, CameraOff, Loader2, ScanLine } from "lucide-react"
-import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
+import { suggestLikelyMatch } from "@/ai/flows/suggest-likely-match"
 import { useToast } from "@/hooks/use-toast"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { cn } from "@/lib/utils"
 
+declare global {
+  interface Window {
+    TextDetector: any;
+  }
+}
+
 type CameraFeedProps = {
-  guestNames: string[];
-  onMatchFound: (extractedName: string, matchedGuest: string) => void;
+  guestList: string[];
+  onMatchFound: (detectedText: string, matchedGuest: string) => void;
   isProcessing: boolean;
 };
 
-const CONFIDENCE_THRESHOLD = 0.5;
+const CONFIDENCE_THRESHOLD = 0.7; // We can be more confident now
 
-export function CameraFeed({ guestNames, onMatchFound, isProcessing }: CameraFeedProps) {
+export function CameraFeed({ guestList, onMatchFound, isProcessing }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
-  const [extractedText, setExtractedText] = useState<string | null>(null)
+  const [detectedText, setDetectedText] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
+  const detectorRef = useRef<any>(null)
   const { toast } = useToast()
+
+  // Initialize the TextDetector
+  useEffect(() => {
+    if (!('TextDetector' in window)) {
+        toast({
+            variant: "destructive",
+            title: "Unsupported Browser",
+            description: "On-device OCR is not supported in this browser. The app may not function correctly.",
+        });
+    } else {
+        try {
+            detectorRef.current = new window.TextDetector();
+        } catch (error) {
+            console.error("Error creating TextDetector:", error);
+            toast({
+                variant: "destructive",
+                title: "OCR Initialization Failed",
+                description: "Could not start the on-device text detector.",
+            });
+        }
+    }
+  }, [toast]);
 
   const startCamera = async () => {
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
@@ -52,66 +80,61 @@ export function CameraFeed({ guestNames, onMatchFound, isProcessing }: CameraFee
       stream.getTracks().forEach(track => track.stop())
       videoRef.current.srcObject = null
       setIsCameraOn(false)
-      setExtractedText(null)
+      setDetectedText(null)
     }
   }, []);
 
-  const captureAndProcessFrame = useCallback(async () => {
-    if (isProcessing || isLoading || !videoRef.current || !canvasRef.current || !videoRef.current.srcObject) {
-      return
+  const detectAndMatchText = useCallback(async () => {
+    if (isProcessing || isLoading || !detectorRef.current || !videoRef.current || !videoRef.current.srcObject || videoRef.current.readyState < 2) {
+      return;
     }
 
-    setIsLoading(true)
-    const video = videoRef.current
-    const canvas = canvasRef.current
-    const context = canvas.getContext("2d")
+    setIsLoading(true);
+    try {
+        const features = await detectorRef.current.detect(videoRef.current);
+        const allDetectedText = features.map((f: any) => f.rawValue).join(' ');
 
-    if (context) {
-      canvas.width = video.videoWidth
-      canvas.height = video.videoHeight
-      context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight)
-      const imageDataUri = canvas.toDataURL("image/jpeg")
+        if (allDetectedText.trim()) {
+            setDetectedText(allDetectedText.trim());
+            
+            // Now, call the AI to find the best match
+            const result = await suggestLikelyMatch({
+                extractedName: allDetectedText.trim(),
+                guestList: guestList,
+            });
 
-      try {
-        const result = await extractAndMatchName({
-          badgeImageDataUri: imageDataUri,
-          expectedGuests: guestNames,
-        })
-
-        setExtractedText(result.extractedName)
-
-        if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-          onMatchFound(result.extractedName, result.matchedGuest)
+            if (result.likelyMatch && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
+                onMatchFound(allDetectedText.trim(), result.likelyMatch);
+            }
+        } else {
+            setDetectedText(null);
         }
-      } catch (error) {
-        console.error("Error processing frame:", error)
-      } finally {
-        setIsLoading(false)
-      }
-    } else {
-      setIsLoading(false)
+    } catch (error) {
+        console.error("Error during text detection or matching:", error);
+    } finally {
+        setIsLoading(false);
     }
-  }, [guestNames, onMatchFound, isLoading, isProcessing])
+  }, [guestList, onMatchFound, isLoading, isProcessing]);
   
   useEffect(() => {
     if (isCameraOn && !isProcessing) {
-      intervalRef.current = setInterval(captureAndProcessFrame, 2000)
+      intervalRef.current = setInterval(detectAndMatchText, 1000); // Scan every second
     } else {
       if (intervalRef.current) {
-        clearInterval(intervalRef.current)
+        clearInterval(intervalRef.current);
       }
     }
 
     return () => {
       if (intervalRef.current) {
-        clearInterval(intervalRef.current)
+        clearInterval(intervalRef.current);
       }
     }
-  }, [isCameraOn, isProcessing, captureAndProcessFrame])
+  }, [isCameraOn, isProcessing, detectAndMatchText]);
 
   useEffect(() => {
     return () => stopCamera()
-  }, [stopCamera])
+  }, [stopCamera]);
 
   return (
     <Card className="h-full flex flex-col">
@@ -135,17 +158,16 @@ export function CameraFeed({ guestNames, onMatchFound, isProcessing }: CameraFee
             </div>
           )}
         </div>
-        <canvas ref={canvasRef} className="hidden" />
       </CardContent>
       <CardFooter className="flex-col items-start gap-4">
-        {extractedText && isCameraOn && !isProcessing && (
+        {detectedText && isCameraOn && !isProcessing && (
           <Alert>
             <ScanLine className="h-4 w-4" />
-            <AlertTitle>Last Extracted Name</AlertTitle>
-            <AlertDescription className="font-mono">{extractedText}</AlertDescription>
+            <AlertTitle>Detected Text</AlertTitle>
+            <AlertDescription className="font-mono">{detectedText}</AlertDescription>
           </Alert>
         )}
-        <Button onClick={isCameraOn ? stopCamera : startCamera} className="w-full" size="lg" disabled={isLoading}>
+        <Button onClick={isCameraOn ? stopCamera : startCamera} className="w-full" size="lg" disabled={isLoading && !isProcessing}>
           {isCameraOn ? <CameraOff className="mr-2" /> : <Camera className="mr-2" />}
           {isCameraOn ? 'Stop Camera' : 'Start Camera'}
         </Button>
