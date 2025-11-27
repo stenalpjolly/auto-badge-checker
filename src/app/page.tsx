@@ -9,11 +9,12 @@ import { GUEST_LIST, type Guest } from "@/lib/guests"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { ScrollArea } from "@/components/ui/scroll-area"
+import type { ExtractAndMatchNameOutput } from "@/ai/flows/extract-and-match-name"
 
 export default function Home() {
   const [guests, setGuests] = useState<Guest[]>(GUEST_LIST);
   const [isConfirming, setIsConfirming] = useState(false);
-  const [matchData, setMatchData] = useState<{ detectedText: string; matchedGuest: string } | null>(null);
+  const [matchData, setMatchData] = useState<ExtractAndMatchNameOutput | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const { toast } = useToast();
 
@@ -21,39 +22,51 @@ export default function Home() {
     setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${log}`, ...prev].slice(0, 100));
   }, []);
 
-  const handleMatchFound = (detectedText: string, matchedGuest: string) => {
-    const guest = guests.find(g => g.name === matchedGuest);
-    if (guest && guest.status === 'Arrived') {
-      addLog(`Match found for already arrived guest: ${matchedGuest}`);
-      return; 
+  const handleMatchFound = (result: ExtractAndMatchNameOutput) => {
+    if (result.matchedGuest) {
+      const guest = guests.find(g => g.name === result.matchedGuest);
+      if (guest && guest.status === 'Arrived') {
+        addLog(`Match found for already arrived guest: ${result.matchedGuest}`);
+        return; 
+      }
     }
     
-    addLog(`Match found: "${detectedText}" -> ${matchedGuest}. Opening confirmation.`);
-    setMatchData({ detectedText, matchedGuest });
+    addLog(`Match found: "${result.extractedName}" -> ${result.matchedGuest ?? 'N/A'}. Opening confirmation.`);
+    setMatchData(result);
     setIsConfirming(true);
   };
 
   const handleConfirm = () => {
     if (!matchData) return;
-    addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
 
-    setGuests(prevGuests =>
-      prevGuests.map(guest =>
-        guest.name === matchData.matchedGuest
-          ? {
-              ...guest,
-              status: 'Arrived',
-              arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            }
-          : guest
-      )
-    );
+    if (matchData.matchedGuest) {
+      addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
 
-    toast({
-        title: "Arrival Confirmed",
-        description: `${matchData.matchedGuest} has been checked in.`,
-        className: 'bg-success text-success-foreground border-success'
-    });
+      setGuests(prevGuests =>
+        prevGuests.map(guest =>
+          guest.name === matchData.matchedGuest
+            ? {
+                ...guest,
+                status: 'Arrived',
+                arrivalTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              }
+            : guest
+        )
+      );
+
+      toast({
+          title: "Arrival Confirmed",
+          description: `${matchData.matchedGuest} has been checked in.`,
+          className: 'bg-success text-success-foreground border-success'
+      });
+    } else {
+        addLog(`Accepted extracted name "${matchData.extractedName}" with no matching guest.`);
+        // Here you could potentially add logic to add a new guest
+        toast({
+            title: "Check-in Complete",
+            description: `"${matchData.extractedName}" was checked in, but was not on the original guest list.`,
+        });
+    }
 
     handleCancel();
   };
@@ -104,7 +117,7 @@ export default function Home() {
       </main>
       <ConfirmationDialog
         open={isConfirming}
-        extractedName={matchData?.detectedText ?? null}
+        extractedName={matchData?.extractedName ?? null}
         matchedGuest={matchData?.matchedGuest ?? null}
         onConfirm={handleConfirm}
         onCancel={handleCancel}

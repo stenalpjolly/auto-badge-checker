@@ -8,16 +8,15 @@ import { Camera, CameraOff, Loader2, ScanLine } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { cn } from "@/lib/utils"
 import { createWorker } from "tesseract.js"
-import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
+import { extractAndMatchName, type ExtractAndMatchNameOutput } from "@/ai/flows/extract-and-match-name"
 
 type CameraFeedProps = {
   guestList: string[];
-  onMatchFound: (detectedText: string, matchedGuest: string) => void;
+  onMatchFound: (result: ExtractAndMatchNameOutput) => void;
   isProcessing: boolean;
   addLog: (log: string) => void;
 };
 
-const CONFIDENCE_THRESHOLD = 0.7; // Confidence for final match from AI
 const TESSERACT_CONFIDENCE_THRESHOLD = 60; // Confidence for Tesseract text presence detection
 
 export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
@@ -134,11 +133,15 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
       });
 
       addLogRef.current(`Gemini extracted: "${result.extractedName}". Matched: ${result.matchedGuest} (Confidence: ${result.confidence})`);
-      setDetectedText(result.extractedName);
-
-      if (result.matchedGuest && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-          onMatchFoundRef.current(result.extractedName, result.matchedGuest);
+      
+      // Always call onMatchFound if a name was extracted
+      if (result.extractedName) {
+        setDetectedText(result.extractedName);
+        onMatchFoundRef.current(result);
+      } else {
+        setDetectedText(null);
       }
+
     } catch(error) {
         console.error("Error during scan and match process:", error);
         addLogRef.current(`Error during scan and match: ${error}`);
