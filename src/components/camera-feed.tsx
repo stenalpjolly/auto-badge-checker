@@ -4,12 +4,9 @@ import { useState, useRef, useEffect, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Camera, CameraOff, Loader2, ScanLine } from "lucide-react"
-import { suggestLikelyMatch } from "@/ai/flows/suggest-likely-match"
 import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
 import { useToast } from "@/hooks/use-toast"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { cn } from "@/lib/utils"
-import Tesseract from "tesseract.js";
 
 type CameraFeedProps = {
   guestList: string[];
@@ -26,14 +23,9 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const { toast } = useToast()
-  const [ocrMethod, setOcrMethod] = useState<"device" | "server">("device");
+  
   const onMatchFoundRef = useRef(onMatchFound);
   onMatchFoundRef.current = onMatchFound;
-
-  useEffect(() => {
-    addLog("Using Tesseract.js for on-device OCR.");
-    setOcrMethod("device");
-  }, [addLog]);
 
   const startCamera = useCallback(async () => {
     addLog("Attempting to start camera...");
@@ -69,55 +61,10 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     }
   }, [addLog]);
 
-  const scanWithDeviceOcr = useCallback(async () => {
-    if (!videoRef.current) return;
-    addLog("Scanning frame with Tesseract.js...");
-
-    const canvas = document.createElement("canvas");
-    canvas.width = videoRef.current.videoWidth;
-    canvas.height = videoRef.current.videoHeight;
-    const context = canvas.getContext("2d");
-    if (!context) {
-        addLog("Failed to get canvas context for frame capture.");
-        return;
-    }
-    context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-    const dataUri = canvas.toDataURL("image/jpeg");
-
-    try {
-        const result = await Tesseract.recognize(dataUri, 'eng', {
-            logger: m => addLog(`Tesseract: ${m.status} (${(m.progress * 100).toFixed(0)}%)`),
-        });
-        const allDetectedText = result.data.text;
-
-        if (allDetectedText.trim()) {
-            addLog(`Tesseract.js detected text: "${allDetectedText.trim()}"`);
-            setDetectedText(allDetectedText.trim());
-            
-            addLog("Calling AI to suggest likely match...");
-            const matchResult = await suggestLikelyMatch({
-                extractedName: allDetectedText.trim(),
-                guestList: guestList,
-            });
-            addLog(`AI suggested match: ${matchResult.likelyMatch} with confidence ${matchResult.confidence}`);
-
-            if (matchResult.likelyMatch && (matchResult.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-                onMatchFoundRef.current(allDetectedText.trim(), matchResult.likelyMatch);
-            }
-        } else {
-            addLog("No text detected in frame by Tesseract.js.");
-            setDetectedText(null);
-        }
-    } catch (error) {
-        console.error("Error during Tesseract.js text detection or matching:", error);
-        addLog(`Error during on-device detection/matching: ${error}. Falling back to server OCR for next scan.`);
-        setOcrMethod("server");
-    }
-  }, [guestList, addLog]);
-
   const scanWithServerOcr = useCallback(async () => {
     if (!videoRef.current) return;
     addLog("Capturing frame for server-side OCR...");
+    setIsLoading(true);
 
     const canvas = document.createElement("canvas");
     canvas.width = videoRef.current.videoWidth;
@@ -125,6 +72,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     const context = canvas.getContext("2d");
     if (!context) {
         addLog("Failed to get canvas context for frame capture.");
+        setIsLoading(false);
         return;
     }
     context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
@@ -146,36 +94,24 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     } catch(error) {
         console.error("Error during server-side OCR and matching:", error);
         addLog(`Error during server-side detection/matching: ${error}`);
+        toast({
+            variant: "destructive",
+            title: "Scan Error",
+            description: "Failed to process the image. Please try again.",
+        });
     }
-
-  }, [guestList, addLog]);
-
-
-  const detectAndMatchText = useCallback(async () => {
-    if (isLoading || !videoRef.current || !videoRef.current.srcObject || videoRef.current.readyState < 2) {
-      return;
-    }
-
-    setIsLoading(true);
-
-    if (ocrMethod === 'device') {
-      await scanWithDeviceOcr();
-    } else if (ocrMethod === 'server') {
-      await scanWithServerOcr();
-    }
-    
     setIsLoading(false);
+  }, [guestList, addLog, toast]);
 
-  }, [isLoading, ocrMethod, scanWithDeviceOcr, scanWithServerOcr]);
 
-  const detectAndMatchTextRef = useRef(detectAndMatchText);
-  detectAndMatchTextRef.current = detectAndMatchText;
+  const detectAndMatchTextRef = useRef(scanWithServerOcr);
+  detectAndMatchTextRef.current = scanWithServerOcr;
   
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
     if (isCameraOn && !isProcessing) {
-      const intervalMs = ocrMethod === 'device' ? 2000 : 3000;
-      addLog(`Starting detection loop with ${ocrMethod} OCR (interval: ${intervalMs}ms).`);
+      const intervalMs = 3000;
+      addLog(`Starting detection loop (interval: ${intervalMs}ms).`);
       interval = setInterval(() => {
         detectAndMatchTextRef.current();
       }, intervalMs);
@@ -192,7 +128,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         clearInterval(interval);
       }
     }
-  }, [isCameraOn, isProcessing, addLog, ocrMethod]);
+  }, [isCameraOn, isProcessing, addLog]);
 
   useEffect(() => {
     return () => stopCamera()
