@@ -18,6 +18,7 @@ type CameraFeedProps = {
 };
 
 const CONFIDENCE_THRESHOLD = 0.7; // Confidence for final match from AI
+const TESSERACT_CONFIDENCE_THRESHOLD = 60; // Confidence for Tesseract text presence detection
 
 export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: CameraFeedProps) {
   const [isCameraOn, setIsCameraOn] = useState(false)
@@ -113,16 +114,16 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     try {
       // Step 1: Use Tesseract to check for text presence
       addLogRef.current("Performing on-device OCR with Tesseract to detect text presence...");
-      const { data: { text } } = await workerRef.current.recognize(dataUri);
+      const { data } = await workerRef.current.recognize(dataUri);
       
-      if (!text || text.trim().length < 3) {
-        addLogRef.current("Tesseract found no significant text. Skipping Gemini call.");
+      if (!data.text || data.confidence < TESSERACT_CONFIDENCE_THRESHOLD) {
+        addLogRef.current(`Tesseract found no significant text (confidence: ${data.confidence}). Skipping Gemini call.`);
         setDetectedText(null);
         setIsLoading(false);
         return;
       }
       
-      addLogRef.current(`Tesseract detected text presence: "${text.substring(0, 50)}..."`);
+      addLogRef.current(`Tesseract detected text presence (confidence: ${data.confidence}): "${data.text.substring(0, 50)}..."`);
       setDetectedText("Text detected, now verifying with AI...");
 
       // Step 2: If text is present, use Gemini for accurate extraction and matching
