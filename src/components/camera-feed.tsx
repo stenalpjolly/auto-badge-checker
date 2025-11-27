@@ -96,10 +96,11 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     }
   }, []);
 
-  const scanAndMatch = useCallback(async () => {
-    if (!videoRef.current || !workerRef.current || isLoading || isProcessing) return;
-    addLogRef.current("Capturing frame for text detection...");
+  const scanAndMatch = useCallback(async (forceGemini = false) => {
+    if (!videoRef.current || isLoading || isProcessing) return;
+    
     setIsLoading(true);
+    addLogRef.current(`Capturing frame... (Mode: ${forceGemini ? 'Manual/Gemini-Only' : 'Auto/Tesseract-First'})`);
 
     const canvas = document.createElement("canvas");
     canvas.width = videoRef.current.videoWidth;
@@ -114,20 +115,27 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     const dataUri = canvas.toDataURL("image/jpeg");
 
     try {
-      addLogRef.current("Performing on-device OCR with Tesseract to detect text presence...");
-      const { data } = await workerRef.current.recognize(dataUri);
-      
-      if (!data.text || data.confidence < TESSERACT_CONFIDENCE_THRESHOLD) {
-        addLogRef.current(`Tesseract found no significant text (confidence: ${data.confidence}). Skipping Gemini call.`);
-        setDetectedText(null);
-        setIsLoading(false);
-        return;
+      if (!forceGemini) {
+        if (!workerRef.current) {
+          addLogRef.current("Tesseract worker not ready, skipping auto-scan.");
+          setIsLoading(false);
+          return;
+        }
+        addLogRef.current("Performing on-device OCR with Tesseract to detect text presence...");
+        const { data } = await workerRef.current.recognize(dataUri);
+        
+        if (!data.text || data.confidence < TESSERACT_CONFIDENCE_THRESHOLD) {
+          addLogRef.current(`Tesseract found no significant text (confidence: ${data.confidence}). Skipping Gemini call.`);
+          setDetectedText(null);
+          setIsLoading(false);
+          return;
+        }
+        
+        addLogRef.current(`Tesseract detected text presence (confidence: ${data.confidence}): "${data.text.substring(0, 50)}..."`);
+        setDetectedText("Text detected, now verifying with AI...");
       }
-      
-      addLogRef.current(`Tesseract detected text presence (confidence: ${data.confidence}): "${data.text.substring(0, 50)}..."`);
-      setDetectedText("Text detected, now verifying with AI...");
 
-      addLogRef.current("Text found. Calling Gemini for high-accuracy OCR and matching...");
+      addLogRef.current("Text found or manual capture triggered. Calling Gemini for high-accuracy OCR and matching...");
       const result = await extractAndMatchName({
           badgeImageDataUri: dataUri,
           expectedGuests: guestList,
@@ -140,6 +148,12 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         onMatchFoundRef.current(result);
       } else {
         setDetectedText(null);
+        addLogRef.current("Gemini did not extract a name.");
+        toast({
+            variant: "default",
+            title: "No Name Found",
+            description: "The AI could not identify a name on the badge. Please try again.",
+        });
       }
 
     } catch(error) {
@@ -164,7 +178,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
       const intervalMs = 3000; // Scan every 3 seconds
       addLogRef.current(`Starting auto-detection loop (interval: ${intervalMs}ms).`);
       interval = setInterval(() => {
-        scanAndMatchRef.current();
+        scanAndMatchRef.current(false);
       }, intervalMs);
     } else {
       if (interval) {
@@ -234,7 +248,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
         </div>
          {isCameraOn && (
             <Button 
-                onClick={scanAndMatch} 
+                onClick={() => scanAndMatch(true)} 
                 className="w-full" 
                 variant="outline"
                 disabled={isAutoDetectOn || isLoading || isProcessing}
