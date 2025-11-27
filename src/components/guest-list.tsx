@@ -31,72 +31,74 @@ export function GuestList({ guests }: GuestListProps) {
         <CardTitle>Guest Registry</CardTitle>
         <CardDescription>Track attendee arrivals in real-time.</CardDescription>
       </CardHeader>
-      <CardContent className="flex-grow">
-        <Tabs defaultValue="pending">
+      <CardContent className="flex-grow flex flex-col">
+        <Tabs defaultValue="pending" className="flex flex-col flex-grow">
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="pending">Pending ({pendingGuests.length})</TabsTrigger>
             <TabsTrigger value="arrived">Arrived ({arrivedGuests.length})</TabsTrigger>
           </TabsList>
-          <ScrollArea className="h-[420px] mt-4">
-            <TabsContent value="pending">
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead className="text-right">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {pendingGuests.length > 0 ? (
-                      pendingGuests.map((guest) => (
-                      <TableRow key={guest.id}>
-                        <TableCell className="font-medium">{guest.name}</TableCell>
-                        <TableCell className="text-right">
-                          <GuestStatusBadge status={guest.status} />
-                        </TableCell>
-                      </TableRow>
-                      ))
-                    ) : (
+            <TabsContent value="pending" className="flex-grow mt-4">
+              <ScrollArea className="h-full">
+                <div className="rounded-md border">
+                  <Table>
+                    <TableHeader>
                       <TableRow>
-                        <TableCell colSpan={2} className="h-24 text-center">
-                          All guests have arrived.
-                        </TableCell>
+                        <TableHead>Name</TableHead>
+                        <TableHead className="text-right">Status</TableHead>
                       </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
-            </TabsContent>
-            <TabsContent value="arrived">
-              <div className="rounded-md border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead className="text-right">Arrival Time</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {arrivedGuests.length > 0 ? (
-                      arrivedGuests.map((guest) => (
+                    </TableHeader>
+                    <TableBody>
+                      {pendingGuests.length > 0 ? (
+                        pendingGuests.map((guest) => (
                         <TableRow key={guest.id}>
                           <TableCell className="font-medium">{guest.name}</TableCell>
-                          <TableCell className="text-right text-sm text-muted-foreground">{guest.arrivalTime}</TableCell>
+                          <TableCell className="text-right">
+                            <GuestStatusBadge status={guest.status} />
+                          </TableCell>
                         </TableRow>
-                      ))
-                    ) : (
-                      <TableRow>
-                        <TableCell colSpan={2} className="h-24 text-center">
-                          No guests have arrived yet.
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </div>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={2} className="h-24 text-center">
+                            All guests have arrived.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </ScrollArea>
             </TabsContent>
-          </ScrollArea>
+            <TabsContent value="arrived" className="flex-grow mt-4">
+               <ScrollArea className="h-full">
+                <div className="rounded-md border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead className="text-right">Arrival Time</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {arrivedGuests.length > 0 ? (
+                        arrivedGuests.map((guest) => (
+                          <TableRow key={guest.id}>
+                            <TableCell className="font-medium">{guest.name}</TableCell>
+                            <TableCell className="text-right text-sm text-muted-foreground">{guest.arrivalTime}</TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell colSpan={2} className="h-24 text-center">
+                            No guests have arrived yet.
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </ScrollArea>
+            </TabsContent>
         </Tabs>
       </CardContent>
     </Card>
