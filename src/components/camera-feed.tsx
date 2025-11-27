@@ -9,12 +9,7 @@ import { extractAndMatchName } from "@/ai/flows/extract-and-match-name"
 import { useToast } from "@/hooks/use-toast"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { cn } from "@/lib/utils"
-
-declare global {
-  interface Window {
-    TextDetector: any;
-  }
-}
+import Tesseract from "tesseract.js";
 
 type CameraFeedProps = {
   guestList: string[];
@@ -31,37 +26,13 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   const [isLoading, setIsLoading] = useState(false)
   const videoRef = useRef<HTMLVideoElement>(null)
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
-  const detectorRef = useRef<any>(null)
   const { toast } = useToast()
-  const [ocrMethod, setOcrMethod] = useState<"device" | "server" | null>(null);
+  const [ocrMethod, setOcrMethod] = useState<"device" | "server">("device");
 
   useEffect(() => {
-    if (!('TextDetector' in window)) {
-        addLog("On-device OCR (TextDetector) not supported. Falling back to server-side OCR.");
-        setOcrMethod("server");
-        toast({
-            variant: "default",
-            title: "OCR Method",
-            description: "On-device OCR not supported. Using server-side OCR as a fallback.",
-            className: 'bg-accent text-accent-foreground border-accent'
-        });
-    } else {
-        try {
-            detectorRef.current = new window.TextDetector();
-            addLog("On-device OCR (TextDetector) initialized successfully.");
-            setOcrMethod("device");
-        } catch (error) {
-            console.error("Error creating TextDetector:", error);
-            addLog(`Error initializing TextDetector: ${error}. Falling back to server-side OCR.`);
-            setOcrMethod("server");
-            toast({
-                variant: "destructive",
-                title: "OCR Initialization Failed",
-                description: "Could not start on-device text detector. Using server-side OCR as fallback.",
-            });
-        }
-    }
-  }, [toast, addLog]);
+    addLog("Using Tesseract.js for on-device OCR.");
+    setOcrMethod("device");
+  }, [addLog]);
 
   const startCamera = async () => {
     addLog("Attempting to start camera...");
@@ -99,32 +70,47 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
 
   const scanWithDeviceOcr = useCallback(async () => {
     if (!videoRef.current) return;
-    addLog("Scanning frame with on-device OCR...");
+    addLog("Scanning frame with Tesseract.js...");
+
+    const canvas = document.createElement("canvas");
+    canvas.width = videoRef.current.videoWidth;
+    canvas.height = videoRef.current.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) {
+        addLog("Failed to get canvas context for frame capture.");
+        return;
+    }
+    context.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+    const dataUri = canvas.toDataURL("image/jpeg");
+
     try {
-        const features = await detectorRef.current.detect(videoRef.current);
-        const allDetectedText = features.map((f: any) => f.rawValue).join(' ');
+        const result = await Tesseract.recognize(dataUri, 'eng', {
+            logger: m => addLog(`Tesseract: ${m.status} (${(m.progress * 100).toFixed(0)}%)`),
+        });
+        const allDetectedText = result.data.text;
 
         if (allDetectedText.trim()) {
-            addLog(`On-device OCR detected text: "${allDetectedText.trim()}"`);
+            addLog(`Tesseract.js detected text: "${allDetectedText.trim()}"`);
             setDetectedText(allDetectedText.trim());
             
             addLog("Calling AI to suggest likely match...");
-            const result = await suggestLikelyMatch({
+            const matchResult = await suggestLikelyMatch({
                 extractedName: allDetectedText.trim(),
                 guestList: guestList,
             });
-            addLog(`AI suggested match: ${result.likelyMatch} with confidence ${result.confidence}`);
+            addLog(`AI suggested match: ${matchResult.likelyMatch} with confidence ${matchResult.confidence}`);
 
-            if (result.likelyMatch && (result.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
-                onMatchFound(allDetectedText.trim(), result.likelyMatch);
+            if (matchResult.likelyMatch && (matchResult.confidence ?? 0) > CONFIDENCE_THRESHOLD) {
+                onMatchFound(allDetectedText.trim(), matchResult.likelyMatch);
             }
         } else {
-            addLog("No text detected in frame.");
+            addLog("No text detected in frame by Tesseract.js.");
             setDetectedText(null);
         }
     } catch (error) {
-        console.error("Error during on-device text detection or matching:", error);
-        addLog(`Error during on-device detection/matching: ${error}`);
+        console.error("Error during Tesseract.js text detection or matching:", error);
+        addLog(`Error during on-device detection/matching: ${error}. Falling back to server OCR for next scan.`);
+        setOcrMethod("server");
     }
   }, [guestList, onMatchFound, addLog]);
 
@@ -175,17 +161,15 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
       await scanWithDeviceOcr();
     } else if (ocrMethod === 'server') {
       await scanWithServerOcr();
-    } else {
-      addLog("OCR method not determined yet, skipping scan.");
     }
     
     setIsLoading(false);
 
-  }, [isLoading, isProcessing, addLog, ocrMethod, scanWithDeviceOcr, scanWithServerOcr]);
+  }, [isLoading, isProcessing, ocrMethod, scanWithDeviceOcr, scanWithServerOcr]);
   
   useEffect(() => {
-    if (isCameraOn && !isProcessing && ocrMethod) {
-        const interval = ocrMethod === 'device' ? 1000 : 2000;
+    if (isCameraOn && !isProcessing) {
+        const interval = ocrMethod === 'device' ? 2000 : 3000;
         addLog(`Starting detection loop with ${ocrMethod} OCR (interval: ${interval}ms).`);
         intervalRef.current = setInterval(detectAndMatchText, interval);
     } else {
