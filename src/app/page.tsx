@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useCallback } from "react"
 import { Header } from "@/components/header"
 import { CameraFeed } from "@/components/camera-feed"
 import { GuestList } from "@/components/guest-list"
@@ -18,9 +18,9 @@ export default function Home() {
   const [logs, setLogs] = useState<string[]>([]);
   const { toast } = useToast();
 
-  const addLog = (log: string) => {
+  const addLog = useCallback((log: string) => {
     setLogs(prev => [`[${new Date().toLocaleTimeString()}] ${log}`, ...prev].slice(0, 100));
-  };
+  }, []);
 
   const handleMatchFound = (detectedText: string, matchedGuest: string) => {
     const guest = guests.find(g => g.name === matchedGuest);
