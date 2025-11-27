@@ -94,7 +94,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
   }, []);
 
   const scanAndMatch = useCallback(async () => {
-    if (!videoRef.current || !workerRef.current) return;
+    if (!videoRef.current || !workerRef.current || isLoading) return;
     addLogRef.current("Capturing frame for text detection...");
     setIsLoading(true);
 
@@ -153,7 +153,7 @@ export function CameraFeed({ guestList, onMatchFound, isProcessing, addLog }: Ca
     } finally {
       setIsLoading(false);
     }
-  }, [guestList, toast]);
+  }, [guestList, toast, isLoading]);
 
   const scanAndMatchRef = useRef(scanAndMatch);
   scanAndMatchRef.current = scanAndMatch;
