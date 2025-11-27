@@ -23,27 +23,30 @@ export default function Home() {
   }, []);
 
   const handleMatchFound = (result: ExtractAndMatchNameOutput) => {
-    if (result.matchedGuest) {
-      const guest = guests.find(g => g.name === result.matchedGuest);
+    if (result.suggestedMatches.length > 0) {
+      const bestMatch = result.suggestedMatches[0];
+      const guest = guests.find(g => g.name === bestMatch.name);
       if (guest && guest.status === 'Arrived') {
-        addLog(`Match found for already arrived guest: ${result.matchedGuest}`);
+        addLog(`Match found for already arrived guest: ${bestMatch.name}`);
+        // Decide if you want to stop here or still show confirmation
+        // For now, we'll stop to avoid re-confirming.
         return; 
       }
     }
     
-    addLog(`Match found: "${result.extractedName}" -> ${result.matchedGuest ?? 'N/A'}. Opening confirmation.`);
+    addLog(`Scan result for "${result.extractedName}". Opening confirmation.`);
     setMatchData(result);
     setIsConfirming(true);
   };
 
-  const handleConfirmMatch = () => {
-    if (!matchData || !matchData.matchedGuest) return;
+  const handleConfirmMatch = (guestName: string) => {
+    if (!matchData) return;
     
-    addLog(`Confirmed arrival for ${matchData.matchedGuest}.`);
+    addLog(`Confirmed arrival for ${guestName}.`);
 
     setGuests(prevGuests =>
       prevGuests.map(guest =>
-        guest.name === matchData.matchedGuest
+        guest.name === guestName
           ? {
               ...guest,
               status: 'Arrived',
@@ -55,7 +58,7 @@ export default function Home() {
 
     toast({
         title: "Arrival Confirmed",
-        description: `${matchData.matchedGuest} has been checked in.`,
+        description: `${guestName} has been checked in.`,
         className: 'bg-success text-success-foreground border-success'
     });
     
@@ -69,7 +72,16 @@ export default function Home() {
     addLog(`No match found. Adding new guest: "${newGuestName}".`);
 
     setGuests(prevGuests => {
-        const newId = Math.max(...prevGuests.map(g => g.id)) + 1;
+        // Check if guest with same name already exists to avoid duplicates
+        if (prevGuests.some(g => g.name.toLowerCase() === newGuestName.toLowerCase())) {
+          toast({
+            variant: "destructive",
+            title: "Guest Already Exists",
+            description: `A guest named "${newGuestName}" is already in the list.`,
+          });
+          return prevGuests;
+        }
+        const newId = Math.max(...prevGuests.map(g => g.id), 0) + 1;
         const newGuest: Guest = {
             id: newId,
             name: newGuestName,
@@ -135,7 +147,7 @@ export default function Home() {
       <ConfirmationDialog
         open={isConfirming}
         extractedName={matchData?.extractedName ?? null}
-        matchedGuest={matchData?.matchedGuest ?? null}
+        suggestedMatches={matchData?.suggestedMatches ?? []}
         onConfirmMatch={handleConfirmMatch}
         onConfirmNew={handleConfirmNewGuest}
         onCancel={handleCancel}

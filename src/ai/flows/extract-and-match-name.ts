@@ -23,16 +23,16 @@ const ExtractAndMatchNameInputSchema = z.object({
 });
 export type ExtractAndMatchNameInput = z.infer<typeof ExtractAndMatchNameInputSchema>;
 
+const SuggestedMatchSchema = z.object({
+  name: z.string(),
+  confidence: z.number(),
+});
+
 const ExtractAndMatchNameOutputSchema = z.object({
   extractedName: z.string().describe('The name extracted from the ID badge.'),
-  matchedGuest: z
-    .string()
-    .nullable()
-    .describe('The closest matching guest name from the list of expected guests, or null if no match is found.'),
-  confidence: z
-    .number()
-    .nullable()
-    .describe('The confidence level of the match (0-1), or null if no match is found.'),
+  suggestedMatches: z
+    .array(SuggestedMatchSchema)
+    .describe('A list of suggested matching guest names from the list of expected guests, sorted by confidence.'),
 });
 export type ExtractAndMatchNameOutput = z.infer<typeof ExtractAndMatchNameOutputSchema>;
 
@@ -60,8 +60,7 @@ const matchNameTool = ai.defineTool({
     expectedGuests: z.array(z.string()).describe('A list of expected guest names.'),
   }),
   outputSchema: z.object({
-    matchedGuest: z.string().nullable().describe('The closest matching guest name from the list of expected guests, or null if no match is found.'),
-    confidence: z.number().nullable().describe('The confidence level of the match (0-1), or null if no match is found.'),
+    suggestedMatches: z.array(SuggestedMatchSchema).describe('A list of suggested matches sorted by confidence.'),
   }),
 },
 async (input) => {
@@ -69,41 +68,62 @@ async (input) => {
 
     if (!extractedName || expectedGuests.length === 0) {
       return {
-        matchedGuest: null,
-        confidence: null,
+        suggestedMatches: [],
       };
     }
 
-    let bestMatch = null;
-    let bestConfidence = 0;
+    const matches = expectedGuests.map(guest => ({
+        name: guest,
+        confidence: similarity(extractedName, guest)
+    }));
 
-    for (const guest of expectedGuests) {
-      const confidence = similarity(extractedName, guest);
-      if (confidence > bestConfidence) {
-        bestConfidence = confidence;
-        bestMatch = guest;
-      }
-    }
+    // Sort by confidence in descending order
+    matches.sort((a, b) => b.confidence - a.confidence);
 
     return {
-      matchedGuest: bestMatch,
-      confidence: bestConfidence,
+      suggestedMatches: matches.filter(m => m.confidence > 0.1), // Return matches with some level of confidence
     };
   }
 );
 
 // Simple similarity function (can be replaced with a more sophisticated one)
 function similarity(s1: string, s2: string): number {
+  let longer = s1;
+  let shorter = s2;
+  if (s1.length < s2.length) {
+    longer = s2;
+    shorter = s1;
+  }
+  const longerLength = longer.length;
+  if (longerLength === 0) {
+    return 1.0;
+  }
+  return (longerLength - editDistance(longer, shorter)) / parseFloat(longerLength.toString());
+}
+
+function editDistance(s1: string, s2: string): number {
   s1 = s1.toLowerCase();
   s2 = s2.toLowerCase();
 
-  let matches = 0;
-  for (let i = 0; i < Math.min(s1.length, s2.length); i++) {
-    if (s1[i] === s2[i]) {
-      matches++;
+  const costs = [];
+  for (let i = 0; i <= s1.length; i++) {
+    let lastValue = i;
+    for (let j = 0; j <= s2.length; j++) {
+      if (i === 0) {
+        costs[j] = j;
+      } else {
+        if (j > 0) {
+          let newValue = costs[j - 1];
+          if (s1.charAt(i - 1) !== s2.charAt(j - 1))
+            newValue = Math.min(Math.min(newValue, lastValue), costs[j]) + 1;
+          costs[j - 1] = lastValue;
+          lastValue = newValue;
+        }
+      }
     }
+    if (i > 0) costs[s2.length] = lastValue;
   }
-  return matches / Math.max(s1.length, s2.length);
+  return costs[s2.length];
 }
 
 const extractAndMatchNameFlow = ai.defineFlow(
@@ -114,15 +134,14 @@ const extractAndMatchNameFlow = ai.defineFlow(
   },
   async input => {
     const {output: {extractedName}} = await extractNamePrompt(input);
-    const {matchedGuest, confidence} = await matchNameTool({
+    const {suggestedMatches} = await matchNameTool({
       extractedName: extractedName!,
       expectedGuests: input.expectedGuests,
     });
 
     return {
       extractedName: extractedName!,
-      matchedGuest,
-      confidence,
+      suggestedMatches: suggestedMatches || [],
     };
   }
 );
